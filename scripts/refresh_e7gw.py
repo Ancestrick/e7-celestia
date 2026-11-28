@@ -3,6 +3,9 @@ import hashlib
 import json
 import os
 import re
+import time
+from urllib.parse import urlencode, urljoin
+from e7gw_counters import parse as parse_counters
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 import requests
@@ -35,7 +38,7 @@ def parse(html):
         seen.add(k)
         cells = row.find_all("td", recursive=False)
         link = row.select_one("a.def-names, a.def-view")["href"]
-        u = urlparse(link)
+        u = urlparse(urljoin(URL, link))
         if (u.scheme, u.netloc, u.path) != ("https", "e7gw.xyz", "/counters") or key([parse_qs(u.query)[f"d{i}"][0] for i in range(1,4)]) != k:
             raise ValueError("Invalid counter link")
         d = {"defense_heroes": names}
@@ -77,15 +80,44 @@ def main():
     print({k:len(v) for k,v in groups.items()})
     if not args.publish and args.html:
         return
+    if os.environ.get("E7GW_COLLECTION_AUTHORIZED") != "true":
+        raise SystemExit("Publication authorization required")
     base = os.environ["SUPABASE_URL"].rstrip("/")
     token = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
     headers = {"apikey":token,"Authorization":"Bearer "+token}
-    for kind,rows in groups.items():
+    def publish(kind, rows, url, report_label):
         digest = hashlib.sha256(json.dumps(sorted(rows,key=lambda r:key(r["defense_heroes"])),sort_keys=True).encode()).hexdigest()
-        payload = dict(p_source="e7gw",p_external_key=kind+":"+digest,p_url=URL,p_label=label if kind=="defense" else "Observed solutions; report date unspecified",p_published_at=None,p_origin=None,p_rows=rows)
+        payload = dict(p_source="e7gw",p_external_key=kind+":"+digest,p_url=url,p_label=report_label,p_published_at=None,p_origin=None,p_rows=rows)
         response = requests.post(base+"/rest/v1/rpc/import_source_report",json=payload,headers=headers,timeout=60)
         response.raise_for_status()
         print(kind,response.json())
+
+    for kind,rows in groups.items():
+        publish(kind,rows,URL,label if kind=="defense" else "Observed solutions; report date unspecified")
+    if args.html:
+        return
+    failures=0
+    delay=max(5,float(os.environ.get("E7GW_REQUEST_INTERVAL","10")))
+    for d in groups["defense"]+groups["solution_summary"]:
+        names=d["defense_heroes"]
+        url="https://e7gw.xyz/counters?"+urlencode({f"d{i}":n for i,n in enumerate(names,1)})
+        time.sleep(delay)
+        try:
+            response=requests.get(url,timeout=30,allow_redirects=False,headers={"User-Agent":"E7Celestia/1.0"})
+            if response.status_code in (401,403,429):
+                raise SystemExit(f"Collection stopped: HTTP {response.status_code}")
+            if response.status_code!=200:
+                raise ValueError(f"HTTP {response.status_code}")
+            report=parse_counters(response.text,names)
+            if report["rows"]:
+                publish("attack:"+key(names),report["rows"],url,report["report_label"])
+            else:
+                print("No statistical counters:",key(names))
+        except (requests.RequestException,ValueError,KeyError,TypeError,IndexError) as exc:
+            failures+=1
+            print("Counter failed:",key(names),type(exc).__name__)
+    if failures:
+        raise SystemExit(f"{failures} counter requests or imports failed")
 
 if __name__ == "__main__":
     main()
