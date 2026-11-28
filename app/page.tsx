@@ -27,13 +27,14 @@ function HeroSymbols({hero}: {hero:Hero}) {
 }
 
 type DefenseStat = {team_key:string; heroes:string[]; source_url:string; defense_battles:number|null; hold_rate:number|null; solution_battles:number|null; solution_count:number|null; report_label:string|null; imported_at:string};
-type AttackStat = {attack_key:string; heroes:string[]; battles:number; wins:number; losses:number; win_rate:number; report_label:string|null};
+type AttackStat = {defense_key:string;attack_key:string; heroes:string[]; battles:number; wins:number; losses:number; win_rate:number; report_label:string|null};
 type Tab = "defesas" | "ataques" | "elenco";
 
 export default function Home() {
   const [defenses,setDefenses]=useState<DefenseStat[]>([]);
   const [attacks,setAttacks]=useState<AttackStat[]>([]);
-  const [defenseKey,setDefenseKey]=useState("");
+  const [defenseTeam,setDefenseTeam]=useState<string[]>(["","",""]);
+  const [matchTeams,setMatchTeams]=useState<DefenseStat[]>([]);
   const [statsError,setStatsError]=useState("");
   const [attackError,setAttackError]=useState("");
   const [statsLoading,setStatsLoading]=useState(true);
@@ -59,16 +60,32 @@ export default function Home() {
     void load();return ()=>{cancelled=true;};
   },[]);
   useEffect(()=>{
-    setAttacks([]);setAttackError("");setAttackLoading(false);
-    if(!supabase||!defenseKey)return;
+    setAttacks([]);setMatchTeams([]);setAttackError("");setAttackLoading(false);
+    if(!supabase||defenseTeam.some(h=>!h)||new Set(defenseTeam).size!==3)return;
+    const client=supabase;
     let cancelled=false;setAttackLoading(true);
-    supabase.from("e7gw_attack_stats").select("*").eq("defense_key",defenseKey).order("win_rate",{ascending:false}).then(({data,error})=>{
-      if(cancelled)return;
+    const norm=(h:string)=>h.trim().toLowerCase();
+    const chosen=new Set(defenseTeam.map(norm));
+    const matches=defenses.map(d=>({d,count:d.heroes.filter(h=>chosen.has(norm(h))).length}));
+    async function load(){
+      for(const count of [3,2]){
+        const teams=matches.filter(m=>m.count===count).map(m=>m.d);
+        const all:AttackStat[]=[];
+        for(const d of teams){
+          for(let offset=0;;offset+=500){
+            const {data,error}=await client.from("e7gw_attack_stats").select("*").eq("defense_key",d.team_key).order("attack_key").range(offset,offset+499);
+            if(cancelled)return;
+            if(error){setAttackError(error.message);setAttackLoading(false);return;}
+            all.push(...(data??[]));
+            if(!data||data.length<500)break;
+          }
+        }
+        if(all.length){setAttacks(all);setMatchTeams(teams);setAttackLoading(false);return;}
+      }
       setAttackLoading(false);
-      if(error)setAttackError(error.message);else setAttacks(data??[]);
-    });
-    return ()=>{cancelled=true;};
-  },[defenseKey]);
+    }
+    void load();return ()=>{cancelled=true;};
+  },[defenseTeam,defenses]);
   const [heroes, setHeroes] = useState<Hero[]>([]);
   const [catalogStatus, setCatalogStatus] = useState("Carregando catálogo...");
   const [element, setElement] = useState("");
@@ -192,20 +209,31 @@ export default function Home() {
         {defenses.filter(d=>d.heroes.join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>(b.defense_battles??-1)-(a.defense_battles??-1)||(b.solution_battles??0)-(a.solution_battles??0)).map(d=><div className="panel" key={d.team_key} style={{padding:16,marginBottom:10}}>
           <strong>{d.heroes.join(" / ")}</strong>
           <p>Batalhas de defesa: {d.defense_battles?.toLocaleString("pt-BR")??"—"} · Hold rate: {d.hold_rate==null?"—":d.hold_rate+"%"} · Batalhas de soluções: {d.solution_battles?.toLocaleString("pt-BR")??"—"}</p>
-          <button className="secondary" onClick={()=>{setDefenseKey(d.team_key);setQuery("");setTab("ataques");}}>Ver counters</button>
+          <button className="secondary" onClick={()=>{setDefenseTeam(d.heroes);setQuery("");setTab("ataques");}}>Ver counters</button>
           <small style={{marginLeft:12}}>{d.report_label??"Data do relatório não informada"}</small>
         </div>)}</>}
       </>}
       {tab === "ataques" && <>
         <div className="section-head"><div><h2>Attack Finder</h2><p>Compare ataques registrados e filtre pelo seu elenco.</p></div></div>
         <div className="panel" style={{padding:16,marginBottom:12,display:"flex",gap:12,flexWrap:"wrap"}}>
-          <select className="search" aria-label="Defesa inimiga" value={defenseKey} onChange={e=>setDefenseKey(e.target.value)}><option value="">Selecione a defesa</option>{defenses.map(d=><option key={d.team_key} value={d.team_key}>{d.heroes.join(" / ")}</option>)}</select>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:12,width:"100%"}}>
+            {defenseTeam.map((name,i)=><div key={i} style={{textAlign:"center",display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>
+              <strong>Herói {i+1}</strong>
+              {heroes.find(h=>h.name===name)&&<HeroPortrait hero={heroes.find(h=>h.name===name)!}/>}
+              <select className="search" style={{width:"100%"}} aria-label={"Herói inimigo "+(i+1)} value={name} onChange={e=>setDefenseTeam(prev=>prev.map((h,j)=>j===i?e.target.value:h))}>
+                <option value="">Selecione um herói</option>
+                {name&&!heroes.some(h=>h.name===name)&&<option value={name}>{name}</option>}
+                {heroes.map(h=><option key={h.id} value={h.name} disabled={defenseTeam.some((n,j)=>j!==i&&n===h.name)}>{h.name}</option>)}
+              </select>
+            </div>)}
+          </div>
+          <button className="secondary" onClick={()=>setDefenseTeam(["","",""])}>Limpar defesa</button>
           <label><input type="checkbox" checked={rosterOnly} onChange={e=>setRosterOnly(e.target.checked)}/> Apenas meu elenco</label>
           <label>Mínimo de batalhas <input type="number" min={0} value={minBattles} onChange={e=>setMinBattles(Math.max(0,Number(e.target.value)||0))}/></label>
           <select aria-label="Ordenar ataques" value={attackSort} onChange={e=>setAttackSort(e.target.value)}><option value="rate">Taxa de vitória</option><option value="volume">Batalhas</option></select>
         </div>
-        {attackLoading?<p>Carregando counters...</p>:attackError?<p role="alert">{attackError}</p>:!defenseKey?<p>Selecione uma defesa para começar.</p>:!attacks.length?<p>Nenhum counter importado para esta defesa.</p>:<>
-        {attacks.filter(a=>a.battles>=minBattles&&(!rosterOnly||a.heroes.every(h=>selected.has(h)))&&a.heroes.join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>attackSort==="volume"?b.battles-a.battles:b.win_rate-a.win_rate||b.battles-a.battles).map(a=><div className="panel" key={a.attack_key} style={{padding:16,marginBottom:10}}><strong>{a.heroes.join(" / ")}</strong><p>Win rate: {a.win_rate}% · {a.battles} batalhas · {a.wins} vitórias · {a.losses} derrotas</p><small>{a.heroes.every(h=>selected.has(h))?"Elenco completo":"Faltam heróis no elenco"} · {a.report_label??"Data não informada"}</small></div>)}
+        {attackLoading?<p>Carregando counters...</p>:attackError?<p role="alert">{attackError}</p>:defenseTeam.some(h=>!h)?<p>Selecione três heróis para começar.</p>:!attacks.length?<p>Nenhum counter importado para esta defesa.</p>:<>
+        {attacks.filter(a=>a.battles>=minBattles&&(!rosterOnly||a.heroes.every(h=>selected.has(h)))&&a.heroes.join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>attackSort==="volume"?b.battles-a.battles:b.win_rate-a.win_rate||b.battles-a.battles).map(a=><div className="panel" key={a.defense_key+":"+a.attack_key} style={{padding:16,marginBottom:10}}><p><strong>{matchTeams.find(d=>d.team_key===a.defense_key)?.heroes.filter(h=>defenseTeam.some(n=>n.toLowerCase()===h.toLowerCase())).length}/3 — Defesa registrada:</strong> {matchTeams.find(d=>d.team_key===a.defense_key)?.heroes.join(" / ")}</p><strong>{a.heroes.join(" / ")}</strong><p>Win rate: {a.win_rate}% · {a.battles} batalhas · {a.wins} vitórias · {a.losses} derrotas</p><small>{a.heroes.every(h=>selected.has(h))?"Elenco completo":"Faltam heróis no elenco"} · {a.report_label??"Data não informada"}</small></div>)}
         { !attacks.some(a=>a.battles>=minBattles&&(!rosterOnly||a.heroes.every(h=>selected.has(h)))&&a.heroes.join(" ").toLowerCase().includes(query.toLowerCase()))&&<p>Nenhum ataque corresponde aos filtros.</p>}
         </>}
       </>}
@@ -225,7 +253,7 @@ export default function Home() {
             <button className="secondary" disabled={!visibleHeroes.length} onClick={() => changeSelection(visibleHeroes.map(h => h.name),false)}>Desmarcar filtrados</button>
           </div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(145px,1fr))",gap:10,marginBottom:20}}>
-            {visibleHeroes.map(h => <button key={h.id} aria-pressed={selected.has(h.name)} onClick={() => changeSelection([h.name],!selected.has(h.name))} className={selected.has(h.name)?"primary":"secondary"} style={{minHeight:85,textAlign:"left",padding:12}}><HeroPortrait hero={h}/><strong>{selected.has(h.name)?"✓ ":""}{h.name}</strong><HeroSymbols hero={h}/></button>)}
+            {visibleHeroes.map(h => <button key={h.id} aria-pressed={selected.has(h.name)} onClick={() => changeSelection([h.name],!selected.has(h.name))} className={selected.has(h.name)?"primary":"secondary"} style={{minHeight:150,textAlign:"center",padding:12,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"space-between",gap:8}}><HeroPortrait hero={h}/><strong style={{display:"flex",alignItems:"center",justifyContent:"center",minHeight:44,width:"100%",lineHeight:1.2,overflowWrap:"anywhere"}}>{selected.has(h.name)?"✓ ":""}{h.name}</strong><HeroSymbols hero={h}/></button>)}
           </div>
           <p style={{fontSize:11,color:"var(--muted)"}}>Retratos: Epic Seven / Smilegate; referências via <a href="https://github.com/tsukiyakii4uu/e7-e7-sidekick-resources" target="_blank" rel="noreferrer">E7 Sidekick</a>.</p>
           <label htmlFor="roster" style={{display:"block",fontSize:13,marginBottom:10}}>Seus heróis (edição manual alternativa)</label>
