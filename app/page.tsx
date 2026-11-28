@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { supabase, supabaseConfigured } from "@/lib/supabase";
 
 type Tab = "defesas" | "ataques" | "elenco";
 
@@ -10,6 +11,15 @@ export default function Home() {
   const [owned, setOwned] = useState("");
   const [showSubmit, setShowSubmit] = useState(false);
   const [submission, setSubmission] = useState("");
+  const [dbStatus, setDbStatus] = useState<"checking" | "connected" | "schema_missing" | "not_configured">("checking");
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("e7-celestia-roster");
+    if (saved) setOwned(saved);
+    if (!supabaseConfigured || !supabase) { setDbStatus("not_configured"); return; }
+    supabase.from("heroes").select("id", { count: "exact", head: true })
+      .then(({ error }) => setDbStatus(error ? "schema_missing" : "connected"));
+  }, []);
 
   const ownedCount = useMemo(() => owned.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean).length, [owned]);
 
@@ -22,7 +32,7 @@ export default function Home() {
           <button className={tab === "ataques" ? "active" : ""} onClick={() => setTab("ataques")}>Ataques</button>
           <button className={tab === "elenco" ? "active" : ""} onClick={() => setTab("elenco")}>Meu elenco</button>
         </nav>
-        <div className="status">● Base em construção</div>
+        <div className="status">{dbStatus === "connected" ? "● Banco conectado" : dbStatus === "schema_missing" ? "● Banco: falta aplicar SQL" : dbStatus === "not_configured" ? "● Configuração pendente" : "● Conectando..."}</div>
       </header>
 
       <section className="hero">
@@ -57,7 +67,7 @@ export default function Home() {
         <div className="panel" style={{padding:22}}>
           <label htmlFor="roster" style={{display:"block",fontSize:13,marginBottom:10}}>Seus heróis</label>
           <textarea id="roster" className="search" style={{width:"100%",minHeight:150,resize:"vertical"}} value={owned} onChange={e => setOwned(e.target.value)} placeholder={"Um herói por linha ou separados por vírgula.\nEx.: Arowell\nAdin\nRavi"} />
-          <p style={{color:"var(--muted)",fontSize:12,lineHeight:1.6}}>Neste primeiro estágio, o elenco fica salvo apenas nesta sessão do navegador. A conta e a sincronização entre dispositivos serão adicionadas com a autenticação.</p>
+          <p style={{color:"var(--muted)",fontSize:12,lineHeight:1.6}}>Seu elenco é salvo neste dispositivo. A sincronização com sua conta será ativada na próxima etapa de autenticação.</p>
           <button className="primary" onClick={() => window.localStorage.setItem("e7-celestia-roster", owned)}>Salvar elenco neste dispositivo</button>
         </div>
       </>}
