@@ -1,0 +1,79 @@
+"use client";
+
+import { useMemo, useState } from "react";
+
+type Tab = "defesas" | "ataques" | "elenco";
+
+export default function Home() {
+  const [tab, setTab] = useState<Tab>("defesas");
+  const [query, setQuery] = useState("");
+  const [owned, setOwned] = useState("");
+  const [showSubmit, setShowSubmit] = useState(false);
+  const [submission, setSubmission] = useState("");
+
+  const ownedCount = useMemo(() => owned.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean).length, [owned]);
+
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <div className="brand"><div className="brand-mark">✧</div><div>E7 CELESTIA<small>GUILD WAR INTELLIGENCE</small></div></div>
+        <nav className="nav" aria-label="Navegação principal">
+          <button className={tab === "defesas" ? "active" : ""} onClick={() => setTab("defesas")}>Defesas</button>
+          <button className={tab === "ataques" ? "active" : ""} onClick={() => setTab("ataques")}>Ataques</button>
+          <button className={tab === "elenco" ? "active" : ""} onClick={() => setTab("elenco")}>Meu elenco</button>
+        </nav>
+        <div className="status">● Base em construção</div>
+      </header>
+
+      <section className="hero">
+        <div className="eyebrow">✦ Estratégia • Dados • Comunidade</div>
+        <h1>Domine a <span>Guild War.</span><br/>Jogue com inteligência.</h1>
+        <p>Encontre as defesas mais usadas, descubra ataques eficientes e filtre estratégias pelos heróis que você realmente tem. A inteligência coletiva da comunidade, organizada em um só lugar.</p>
+      </section>
+
+      <div className="stats">
+        <div className="stat"><label>Defesas catalogadas</label><strong>—</strong><span>Aguardando dados verificados</span></div>
+        <div className="stat"><label>Estratégias de ataque</label><strong>—</strong><span>Sem estatísticas inventadas</span></div>
+        <div className="stat"><label>Última atualização</label><strong>—</strong><span>Coleta automática será configurada</span></div>
+      </div>
+
+      <div className="toolbar">
+        <input className="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={tab === "elenco" ? "Buscar herói no seu elenco..." : "Buscar herói ou composição..."} aria-label="Buscar" />
+        <button className="primary" onClick={() => setShowSubmit(true)}>＋ Enviar estratégia</button>
+      </div>
+
+      {tab === "defesas" && <>
+        <div className="section-head"><div><h2>Meta de defesas</h2><p>Composições populares de Guild War, ordenadas por frequência e desempenho.</p></div></div>
+        <div className="empty"><div className="empty-icon">⌘</div><h3>O catálogo está sendo preparado</h3><p>As defesas só aparecerão aqui quando houver registros verificáveis. Estamos preparando a estrutura para consolidar dados automáticos e contribuições dos jogadores.</p><button className="secondary" onClick={() => setShowSubmit(true)}>Contribuir com a comunidade</button></div>
+      </>}
+
+      {tab === "ataques" && <>
+        <div className="section-head"><div><h2>Attack Finder</h2><p>Encontre counters para uma defesa e priorize heróis disponíveis na sua conta.</p></div></div>
+        <div className="empty"><div className="empty-icon">⚔</div><h3>Buscador de ataques em preparação</h3><p>Assim que a base tiver batalhas suficientes, vamos ranquear as respostas por taxa de vitória, volume de partidas e compatibilidade com seu elenco.</p><button className="secondary" onClick={() => setTab("elenco")}>Configurar meu elenco</button></div>
+      </>}
+
+      {tab === "elenco" && <>
+        <div className="section-head"><div><h2>Meu elenco</h2><p>Registre os heróis que possui para personalizar as recomendações de ataque.</p></div><span style={{color:"var(--cyan)",fontSize:12}}>{ownedCount} herói(s) registrados</span></div>
+        <div className="panel" style={{padding:22}}>
+          <label htmlFor="roster" style={{display:"block",fontSize:13,marginBottom:10}}>Seus heróis</label>
+          <textarea id="roster" className="search" style={{width:"100%",minHeight:150,resize:"vertical"}} value={owned} onChange={e => setOwned(e.target.value)} placeholder={"Um herói por linha ou separados por vírgula.\nEx.: Arowell\nAdin\nRavi"} />
+          <p style={{color:"var(--muted)",fontSize:12,lineHeight:1.6}}>Neste primeiro estágio, o elenco fica salvo apenas nesta sessão do navegador. A conta e a sincronização entre dispositivos serão adicionadas com a autenticação.</p>
+          <button className="primary" onClick={() => window.localStorage.setItem("e7-celestia-roster", owned)}>Salvar elenco neste dispositivo</button>
+        </div>
+      </>}
+
+      <div className="notice"><strong>Transparência dos dados:</strong> E7 Celestia não exibirá win rates ou rankings sem amostra real. As estatísticas serão acompanhadas por volume de batalhas e data da coleta, para evitar conclusões enganosas.</div>
+
+      <footer className="footer"><span>© 2026 E7 Celestia • Projeto independente de comunidade.</span><span>Epic Seven é propriedade de Smilegate. Este projeto não é afiliado à Smilegate.</span></footer>
+
+      {showSubmit && <div className="modal-backdrop" role="presentation" onMouseDown={e => {if(e.target === e.currentTarget) setShowSubmit(false);}}>
+        <section className="modal" role="dialog" aria-modal="true" aria-labelledby="submit-title">
+          <h2 id="submit-title">Contribuir com estratégia</h2>
+          <p>O formulário de envio está em preparação. Por enquanto, descreva sua sugestão; ela servirá para definir os campos e validações da contribuição comunitária.</p>
+          <textarea value={submission} onChange={e => setSubmission(e.target.value)} placeholder="Defesa enfrentada, heróis usados no ataque, resultado e observações..." />
+          <div className="modal-actions"><button className="secondary" onClick={() => setShowSubmit(false)}>Fechar</button><button className="primary" onClick={() => {setSubmission("");setShowSubmit(false);}}>Entendi</button></div>
+        </section>
+      </div>}
+    </main>
+  );
+}
