@@ -11,14 +11,30 @@ export default function Home() {
   const [owned, setOwned] = useState("");
   const [showSubmit, setShowSubmit] = useState(false);
   const [submission, setSubmission] = useState("");
+  const [email, setEmail] = useState("");
+  const [userId, setUserId] = useState<string | null>(null);
+  const [authMessage, setAuthMessage] = useState("");
+  const [busy, setBusy] = useState(false);
   const [dbStatus, setDbStatus] = useState<"checking" | "connected" | "schema_missing" | "not_configured">("checking");
 
   useEffect(() => {
     const saved = window.localStorage.getItem("e7-celestia-roster");
     if (saved) setOwned(saved);
     if (!supabaseConfigured || !supabase) { setDbStatus("not_configured"); return; }
+    supabase.auth.getSession().then(async ({ data }) => {
+      const currentUser = data.session?.user;
+      if (currentUser) {
+        setUserId(currentUser.id);
+        const { data: rows, error } = await supabase.from("user_roster_entries").select("hero_name").eq("user_id", currentUser.id);
+        if (!error && rows) setOwned(rows.map(row => row.hero_name).join("\\n"));
+      }
+    });
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUserId(session?.user.id ?? null);
+    });
     supabase.from("heroes").select("id", { count: "exact", head: true })
       .then(({ error }) => setDbStatus(error ? "schema_missing" : "connected"));
+    return () => authListener.subscription.unsubscribe();
   }, []);
 
   const ownedCount = useMemo(() => owned.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean).length, [owned]);
@@ -47,6 +63,12 @@ export default function Home() {
         <div className="stat"><label>Última atualização</label><strong>—</strong><span>Coleta automática será configurada</span></div>
       </div>
 
+      <section className="panel" style={{padding:18,marginBottom:24,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+        <div style={{flex:"1 1 220px"}}><strong style={{fontSize:13}}>Conta Celestia</strong><p style={{color:"var(--muted)",fontSize:12,margin:"5px 0 0"}}>{userId ? "Sessão autenticada — seu elenco pode ser sincronizado." : "Entre por link enviado ao seu e-mail para guardar seu elenco na nuvem."}</p></div>
+        {!userId ? <><input className="search" style={{flex:"1 1 220px"}} type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="seu@email.com" aria-label="Seu e-mail" /><button className="secondary" disabled={busy || !supabaseConfigured} onClick={sendMagicLink}>{busy ? "Enviando..." : "Entrar por e-mail"}</button></> : <button className="secondary" onClick={async () => { await supabase?.auth.signOut(); setUserId(null); setAuthMessage("Você saiu da sua conta."); }}>Sair</button>}
+        {authMessage && <p style={{width:"100%",color:"var(--cyan)",fontSize:12,margin:0}}>{authMessage}</p>}
+      </section>
+
       <div className="toolbar">
         <input className="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={tab === "elenco" ? "Buscar herói no seu elenco..." : "Buscar herói ou composição..."} aria-label="Buscar" />
         <button className="primary" onClick={() => setShowSubmit(true)}>＋ Enviar estratégia</button>
@@ -68,7 +90,7 @@ export default function Home() {
           <label htmlFor="roster" style={{display:"block",fontSize:13,marginBottom:10}}>Seus heróis</label>
           <textarea id="roster" className="search" style={{width:"100%",minHeight:150,resize:"vertical"}} value={owned} onChange={e => setOwned(e.target.value)} placeholder={"Um herói por linha ou separados por vírgula.\nEx.: Arowell\nAdin\nRavi"} />
           <p style={{color:"var(--muted)",fontSize:12,lineHeight:1.6}}>Seu elenco é salvo neste dispositivo. A sincronização com sua conta será ativada na próxima etapa de autenticação.</p>
-          <button className="primary" onClick={() => window.localStorage.setItem("e7-celestia-roster", owned)}>Salvar elenco neste dispositivo</button>
+          <button className="primary" disabled={busy} onClick={saveRoster}>{busy ? "Salvando..." : userId ? "Salvar e sincronizar elenco" : "Salvar elenco neste dispositivo"}</button>
         </div>
       </>}
 
