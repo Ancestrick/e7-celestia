@@ -1,0 +1,25 @@
+name: Daily hero catalog refresh
+on:
+  schedule:
+    - cron: '47 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hero-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: ${{ vars.HERO_COLLECTION_AUTHORIZED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install requests
+      - run: python scripts/refresh_heroes.py
+        env:
+          HERO_COLLECTION_AUTHORIZED: ${{ vars.HERO_COLLECTION_AUTHORIZED }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
