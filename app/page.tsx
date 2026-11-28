@@ -21,11 +21,12 @@ export default function Home() {
     const saved = window.localStorage.getItem("e7-celestia-roster");
     if (saved) setOwned(saved);
     if (!supabaseConfigured || !supabase) { setDbStatus("not_configured"); return; }
-    supabase.auth.getSession().then(async ({ data }) => {
+    const client = supabase;
+    client.auth.getSession().then(async ({ data }) => {
       const currentUser = data.session?.user;
       if (currentUser) {
         setUserId(currentUser.id);
-        const { data: rows, error } = await supabase.from("user_roster_entries").select("hero_name").eq("user_id", currentUser.id);
+        const { data: rows, error } = await client.from("user_roster_entries").select("hero_name").eq("user_id", currentUser.id);
         if (!error && rows) setOwned(rows.map(row => row.hero_name).join("\n"));
       }
     });
@@ -36,6 +37,34 @@ export default function Home() {
       .then(({ error }) => setDbStatus(error ? "schema_missing" : "connected"));
     return () => authListener.subscription.unsubscribe();
   }, []);
+
+  async function sendMagicLink() {
+    if (!supabase || !email.trim()) { setAuthMessage("Informe seu e-mail."); return; }
+    setBusy(true);
+    try {
+      const { error } = await supabase.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: window.location.origin } });
+      setAuthMessage(error ? error.message : "Confira seu e-mail para entrar.");
+    } finally { setBusy(false); }
+  }
+
+  async function saveRoster() {
+    const names = [...new Set(owned.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean))];
+    window.localStorage.setItem("e7-celestia-roster", names.join("\n"));
+    if (!supabase || !userId) { setAuthMessage("Elenco salvo neste dispositivo."); return; }
+    setBusy(true);
+    try {
+      const { error } = names.length ? await supabase.from("user_roster_entries").upsert(names.map(hero_name => ({user_id: userId, hero_name})), {onConflict: "user_id,hero_name"}) : { error: null };
+      if (error) { setAuthMessage(error.message); return; }
+      const { data, error: readError } = await supabase.from("user_roster_entries").select("hero_name").eq("user_id", userId);
+      if (readError) { setAuthMessage(readError.message); return; }
+      const removed = (data ?? []).map(row => row.hero_name).filter(name => !names.includes(name));
+      if (removed.length) {
+        const { error: deleteError } = await supabase.from("user_roster_entries").delete().eq("user_id", userId).in("hero_name", removed);
+        if (deleteError) { setAuthMessage(deleteError.message); return; }
+      }
+      setAuthMessage("Elenco sincronizado.");
+    } finally { setBusy(false); }
+  }
 
   const ownedCount = useMemo(() => owned.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean).length, [owned]);
 
