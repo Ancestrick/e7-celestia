@@ -20,6 +20,7 @@ jobs:
       - run: pip install beautifulsoup4 requests
       - name: Refresh statistics
         env:
+          E7GW_COLLECTION_AUTHORIZED: ${{ vars.E7GW_COLLECTION_AUTHORIZED }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: python scripts/refresh_e7gw.py
