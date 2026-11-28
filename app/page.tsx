@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase, supabaseConfigured } from "@/lib/supabase";
 
-type Hero = { id: string; game_id: string; name: string; element: string | null; class: string | null };
+type Hero = { id: string; game_id: string; name: string; element: string | null; class: string | null; rarity: number | null };
 
 type Tab = "defesas" | "ataques" | "elenco";
 
@@ -11,6 +11,7 @@ export default function Home() {
   const [heroes, setHeroes] = useState<Hero[]>([]);
   const [catalogStatus, setCatalogStatus] = useState("Carregando catálogo...");
   const [element, setElement] = useState("");
+  const [rarity, setRarity] = useState("");
   const [heroClass, setHeroClass] = useState("");
   const [onlyOwned, setOnlyOwned] = useState(false);
   const [tab, setTab] = useState<Tab>("defesas");
@@ -29,7 +30,7 @@ export default function Home() {
     if (saved) setOwned(saved);
     if (!supabaseConfigured || !supabase) { setDbStatus("not_configured"); return; }
     const client = supabase;
-    client.from("heroes").select("id,game_id,name,element,class").eq("is_active", true).order("name").then(({data,error}) => {
+    client.from("heroes").select("id,game_id,name,element,class,rarity").eq("is_active", true).order("name").then(({data,error}) => {
       if (error) setCatalogStatus("Não foi possível carregar o catálogo.");
       else { setHeroes(data ?? []); setCatalogStatus(data?.length ? "" : "Catálogo aguardando importação de heróis."); }
     });
@@ -80,7 +81,7 @@ export default function Home() {
   const ownedCount = useMemo(() => owned.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean).length, [owned]);
 
   const selected = new Set(owned.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean));
-  const visibleHeroes = heroes.filter(h => (!element || h.element === element) && (!heroClass || h.class === heroClass) && (!onlyOwned || selected.has(h.name)) && h.name.toLowerCase().includes(query.toLowerCase()));
+  const visibleHeroes = heroes.filter(h => (!element || h.element === element) && (!heroClass || h.class === heroClass) && (!rarity || String(h.rarity) === rarity) && (!onlyOwned || selected.has(h.name)) && h.name.toLowerCase().includes(query.toLowerCase()));
   function changeSelection(names: string[], add: boolean) {
     setOwned(previous => {
       const next = new Set(previous.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean));
@@ -140,6 +141,7 @@ export default function Home() {
           <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:16}}>
             <select aria-label="Elemento" className="search" value={element} onChange={e => setElement(e.target.value)}><option value="">Todos os elementos</option>{[...new Set(heroes.map(h => h.element).filter(Boolean))].map(v => <option key={v} value={v ?? ""}>{v}</option>)}</select>
             <select aria-label="Classe" className="search" value={heroClass} onChange={e => setHeroClass(e.target.value)}><option value="">Todas as classes</option>{[...new Set(heroes.map(h => h.class).filter(Boolean))].map(v => <option key={v} value={v ?? ""}>{v}</option>)}</select>
+            <select aria-label="Raridade" className="search" value={rarity} onChange={e => setRarity(e.target.value)}><option value="">Todas as raridades</option>{[5,4,3].map(v => <option key={v} value={v}>{v} estrelas</option>)}</select>
             <label><input type="checkbox" checked={onlyOwned} onChange={e => setOnlyOwned(e.target.checked)} /> Apenas meus heróis</label>
           </div>
           <p role="status">{catalogStatus || visibleHeroes.length + " heróis encontrados"}</p>
@@ -148,7 +150,7 @@ export default function Home() {
             <button className="secondary" disabled={!visibleHeroes.length} onClick={() => changeSelection(visibleHeroes.map(h => h.name),false)}>Desmarcar filtrados</button>
           </div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(145px,1fr))",gap:10,marginBottom:20}}>
-            {visibleHeroes.map(h => <button key={h.id} aria-pressed={selected.has(h.name)} onClick={() => changeSelection([h.name],!selected.has(h.name))} className={selected.has(h.name)?"primary":"secondary"} style={{minHeight:85,textAlign:"left",padding:12}}><strong>{selected.has(h.name)?"✓ ":""}{h.name}</strong><small style={{display:"block",marginTop:6}}>{[h.element,h.class].filter(Boolean).join(" · ")}</small></button>)}
+            {visibleHeroes.map(h => <button key={h.id} aria-pressed={selected.has(h.name)} onClick={() => changeSelection([h.name],!selected.has(h.name))} className={selected.has(h.name)?"primary":"secondary"} style={{minHeight:85,textAlign:"left",padding:12}}><strong>{selected.has(h.name)?"✓ ":""}{h.name}</strong><small style={{display:"block",marginTop:6}}>{[h.element,h.class,h.rarity ? `${h.rarity}★` : null].filter(Boolean).join(" · ")}</small></button>)}
           </div>
           <label htmlFor="roster" style={{display:"block",fontSize:13,marginBottom:10}}>Seus heróis (edição manual alternativa)</label>
           <textarea id="roster" className="search" style={{width:"100%",minHeight:150,resize:"vertical"}} value={owned} onChange={e => setOwned(e.target.value)} placeholder={"Um herói por linha ou separados por vírgula.\nEx.: Arowell\nAdin\nRavi"} />
