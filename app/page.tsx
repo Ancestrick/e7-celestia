@@ -26,7 +26,7 @@ export default function Home() {
       if (currentUser) {
         setUserId(currentUser.id);
         const { data: rows, error } = await supabase.from("user_roster_entries").select("hero_name").eq("user_id", currentUser.id);
-        if (!error && rows) setOwned(rows.map(row => row.hero_name).join("\\n"));
+        if (!error && rows) setOwned(rows.map(row => row.hero_name).join("\n"));
       }
     });
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
