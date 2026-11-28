@@ -26,9 +26,49 @@ function HeroSymbols({hero}: {hero:Hero}) {
  </span>;
 }
 
+type DefenseStat = {team_key:string; heroes:string[]; source_url:string; defense_battles:number|null; hold_rate:number|null; solution_battles:number|null; solution_count:number|null; report_label:string|null; imported_at:string};
+type AttackStat = {attack_key:string; heroes:string[]; battles:number; wins:number; losses:number; win_rate:number; report_label:string|null};
 type Tab = "defesas" | "ataques" | "elenco";
 
 export default function Home() {
+  const [defenses,setDefenses]=useState<DefenseStat[]>([]);
+  const [attacks,setAttacks]=useState<AttackStat[]>([]);
+  const [defenseKey,setDefenseKey]=useState("");
+  const [statsError,setStatsError]=useState("");
+  const [attackError,setAttackError]=useState("");
+  const [statsLoading,setStatsLoading]=useState(true);
+  const [attackLoading,setAttackLoading]=useState(false);
+  const [rosterOnly,setRosterOnly]=useState(false);
+  const [minBattles,setMinBattles]=useState(0);
+  const [attackSort,setAttackSort]=useState("rate");
+  useEffect(()=>{
+    if(!supabase){setStatsError("Banco não configurado.");setStatsLoading(false);return;}
+    const client=supabase;
+    let cancelled=false;
+    async function load(){
+      const all:DefenseStat[]=[];
+      for(let offset=0;;offset+=500){
+        const {data,error}=await client.from("e7gw_defense_stats").select("*").order("team_key").range(offset,offset+499);
+        if(cancelled)return;
+        if(error){setStatsError(error.message);setStatsLoading(false);return;}
+        all.push(...(data??[]));
+        if(!data||data.length<500)break;
+      }
+      setDefenses(all);setStatsLoading(false);
+    }
+    void load();return ()=>{cancelled=true;};
+  },[]);
+  useEffect(()=>{
+    setAttacks([]);setAttackError("");setAttackLoading(false);
+    if(!supabase||!defenseKey)return;
+    let cancelled=false;setAttackLoading(true);
+    supabase.from("e7gw_attack_stats").select("*").eq("defense_key",defenseKey).order("win_rate",{ascending:false}).then(({data,error})=>{
+      if(cancelled)return;
+      setAttackLoading(false);
+      if(error)setAttackError(error.message);else setAttacks(data??[]);
+    });
+    return ()=>{cancelled=true;};
+  },[defenseKey]);
   const [heroes, setHeroes] = useState<Hero[]>([]);
   const [catalogStatus, setCatalogStatus] = useState("Carregando catálogo...");
   const [element, setElement] = useState("");
@@ -130,7 +170,7 @@ export default function Home() {
       </section>
 
       <div className="stats">
-        <div className="stat"><label>Defesas catalogadas</label><strong>—</strong><span>Aguardando dados verificados</span></div>
+        <div className="stat"><label>Defesas catalogadas</label><strong>{statsLoading||statsError?"—":defenses.length}</strong><span>Defesas importadas</span></div>
         <div className="stat"><label>Estratégias de ataque</label><strong>—</strong><span>Sem estatísticas inventadas</span></div>
         <div className="stat"><label>Última atualização</label><strong>—</strong><span>Coleta automática será configurada</span></div>
       </div>
@@ -147,13 +187,27 @@ export default function Home() {
       </div>
 
       {tab === "defesas" && <>
-        <div className="section-head"><div><h2>Meta de defesas</h2><p>Composições populares de Guild War, ordenadas por frequência e desempenho.</p></div></div>
-        <div className="empty"><div className="empty-icon">⌘</div><h3>O catálogo está sendo preparado</h3><p>As defesas só aparecerão aqui quando houver registros verificáveis. Estamos preparando a estrutura para consolidar dados automáticos e contribuições dos jogadores.</p><button className="secondary" onClick={() => setShowSubmit(true)}>Contribuir com a comunidade</button></div>
+        <div className="section-head"><div><h2>Meta de defesas</h2><p>Fonte: E7GW. Batalhas de defesa e de soluções são indicadores distintos.</p></div></div>
+        {statsLoading ? <p>Carregando defesas...</p> : statsError ? <p role="alert">{statsError}</p> : !defenses.length ? <div className="empty"><h3>Aguardando importação de dados</h3><p>O banco ainda não contém estatísticas de defesa.</p></div> : <>
+        {defenses.filter(d=>d.heroes.join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>(b.defense_battles??-1)-(a.defense_battles??-1)||(b.solution_battles??0)-(a.solution_battles??0)).map(d=><div className="panel" key={d.team_key} style={{padding:16,marginBottom:10}}>
+          <strong>{d.heroes.join(" / ")}</strong>
+          <p>Batalhas de defesa: {d.defense_battles?.toLocaleString("pt-BR")??"—"} · Hold rate: {d.hold_rate==null?"—":d.hold_rate+"%"} · Batalhas de soluções: {d.solution_battles?.toLocaleString("pt-BR")??"—"}</p>
+          <button className="secondary" onClick={()=>{setDefenseKey(d.team_key);setQuery("");setTab("ataques");}}>Ver counters</button>
+          <small style={{marginLeft:12}}>{d.report_label??"Data do relatório não informada"}</small>
+        </div>)}</>}
       </>}
-
       {tab === "ataques" && <>
-        <div className="section-head"><div><h2>Attack Finder</h2><p>Encontre counters para uma defesa e priorize heróis disponíveis na sua conta.</p></div></div>
-        <div className="empty"><div className="empty-icon">⚔</div><h3>Buscador de ataques em preparação</h3><p>Assim que a base tiver batalhas suficientes, vamos ranquear as respostas por taxa de vitória, volume de partidas e compatibilidade com seu elenco.</p><button className="secondary" onClick={() => setTab("elenco")}>Configurar meu elenco</button></div>
+        <div className="section-head"><div><h2>Attack Finder</h2><p>Compare ataques registrados e filtre pelo seu elenco.</p></div></div>
+        <div className="panel" style={{padding:16,marginBottom:12,display:"flex",gap:12,flexWrap:"wrap"}}>
+          <select className="search" aria-label="Defesa inimiga" value={defenseKey} onChange={e=>setDefenseKey(e.target.value)}><option value="">Selecione a defesa</option>{defenses.map(d=><option key={d.team_key} value={d.team_key}>{d.heroes.join(" / ")}</option>)}</select>
+          <label><input type="checkbox" checked={rosterOnly} onChange={e=>setRosterOnly(e.target.checked)}/> Apenas meu elenco</label>
+          <label>Mínimo de batalhas <input type="number" min={0} value={minBattles} onChange={e=>setMinBattles(Math.max(0,Number(e.target.value)||0))}/></label>
+          <select aria-label="Ordenar ataques" value={attackSort} onChange={e=>setAttackSort(e.target.value)}><option value="rate">Taxa de vitória</option><option value="volume">Batalhas</option></select>
+        </div>
+        {attackLoading?<p>Carregando counters...</p>:attackError?<p role="alert">{attackError}</p>:!defenseKey?<p>Selecione uma defesa para começar.</p>:!attacks.length?<p>Nenhum counter importado para esta defesa.</p>:<>
+        {attacks.filter(a=>a.battles>=minBattles&&(!rosterOnly||a.heroes.every(h=>selected.has(h)))&&a.heroes.join(" ").toLowerCase().includes(query.toLowerCase())).sort((a,b)=>attackSort==="volume"?b.battles-a.battles:b.win_rate-a.win_rate||b.battles-a.battles).map(a=><div className="panel" key={a.attack_key} style={{padding:16,marginBottom:10}}><strong>{a.heroes.join(" / ")}</strong><p>Win rate: {a.win_rate}% · {a.battles} batalhas · {a.wins} vitórias · {a.losses} derrotas</p><small>{a.heroes.every(h=>selected.has(h))?"Elenco completo":"Faltam heróis no elenco"} · {a.report_label??"Data não informada"}</small></div>)}
+        { !attacks.some(a=>a.battles>=minBattles&&(!rosterOnly||a.heroes.every(h=>selected.has(h)))&&a.heroes.join(" ").toLowerCase().includes(query.toLowerCase()))&&<p>Nenhum ataque corresponde aos filtros.</p>}
+        </>}
       </>}
 
       {tab === "elenco" && <>
