@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Flame,Droplets,Leaf,Sun,Moon,Sword,Shield,Swords,Bow,WandSparkles,HeartPulse,Star } from "lucide-react";
 import { supabase, supabaseConfigured } from "@/lib/supabase";
 
 type Hero = { id: string; game_id: string; name: string; element: string | null; class: string | null; rarity: number | null };
@@ -12,6 +13,20 @@ function HeroPortrait({hero}: {hero: Hero}) {
   const [failed,setFailed] = useState(false);
   const path = portraitPaths[hero.game_id];
   return <span style={{display:"grid",placeItems:"center",width:64,height:64,borderRadius:"50%",background:"#24243b",overflow:"hidden",margin:"0 auto 8px"}}>{!failed && path ? <img alt="" src={portraitBase + path} width={64} height={64} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} style={{objectFit:"cover"}} /> : <span aria-hidden="true">{hero.name.slice(0,2).toUpperCase()}</span>}</span>;
+}
+
+const elementIcons: Record<string,[string,string]> = {Fire:["Flame","#f87171"],Ice:["Droplets","#60a5fa"],Earth:["Leaf","#4ade80"],Light:["Sun","#facc15"],Dark:["Moon","#c084fc"]};
+const classIcons: Record<string,string> = {Warrior:"Sword",Knight:"Shield",Thief:"Swords",Ranger:"Bow",Mage:"WandSparkles","Soul Weaver":"HeartPulse"};
+const glyphs = {Flame,Droplets,Leaf,Sun,Moon,Sword,Shield,Swords,Bow,WandSparkles,HeartPulse};
+function HeroSymbols({hero}: {hero: Hero}) {
+  const element = elementIcons[hero.element ?? ""];
+  const E = element ? glyphs[element[0] as keyof typeof glyphs] : null;
+  const C = glyphs[classIcons[hero.class ?? ""] as keyof typeof glyphs];
+  return <span style={{display:"flex",alignItems:"center",justifyContent:"center",gap:6,marginTop:8,flexWrap:"wrap"}}>
+    {E && <span title={hero.element ?? ""} aria-label={hero.element ?? ""} role="img" style={{color:element[1],display:"inline-flex"}}><E size={18}/></span>}
+    {C && <span title={hero.class ?? ""} aria-label={hero.class ?? ""} role="img" style={{color:"#cbd5e1",display:"inline-flex"}}><C size={18}/></span>}
+    {!!hero.rarity && <span title={hero.rarity+" estrelas"} aria-label={hero.rarity+" estrelas"} role="img" style={{display:"inline-flex",gap:1,color:"#facc15"}}>{Array.from({length:hero.rarity},(_,i)=><Star key={i} size={11} fill="currentColor"/>)}</span>}
+  </span>;
 }
 
 type Tab = "defesas" | "ataques" | "elenco";
@@ -159,7 +174,7 @@ export default function Home() {
             <button className="secondary" disabled={!visibleHeroes.length} onClick={() => changeSelection(visibleHeroes.map(h => h.name),false)}>Desmarcar filtrados</button>
           </div>
           <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(145px,1fr))",gap:10,marginBottom:20}}>
-            {visibleHeroes.map(h => <button key={h.id} aria-pressed={selected.has(h.name)} onClick={() => changeSelection([h.name],!selected.has(h.name))} className={selected.has(h.name)?"primary":"secondary"} style={{minHeight:85,textAlign:"left",padding:12}}><HeroPortrait hero={h}/><strong>{selected.has(h.name)?"✓ ":""}{h.name}</strong><small style={{display:"block",marginTop:6}}>{[h.element,h.class,h.rarity ? `${h.rarity}★` : null].filter(Boolean).join(" · ")}</small></button>)}
+            {visibleHeroes.map(h => <button key={h.id} aria-pressed={selected.has(h.name)} onClick={() => changeSelection([h.name],!selected.has(h.name))} className={selected.has(h.name)?"primary":"secondary"} style={{minHeight:85,textAlign:"left",padding:12}}><HeroPortrait hero={h}/><strong>{selected.has(h.name)?"✓ ":""}{h.name}</strong><HeroSymbols hero={h}/></button>)}
           </div>
           <p style={{fontSize:11,color:"var(--muted)"}}>Retratos: Epic Seven / Smilegate; referências via <a href="https://github.com/tsukiyakii4uu/e7-e7-sidekick-resources" target="_blank" rel="noreferrer">E7 Sidekick</a>.</p>
           <label htmlFor="roster" style={{display:"block",fontSize:13,marginBottom:10}}>Seus heróis (edição manual alternativa)</label>
